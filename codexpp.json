@@ -1,0 +1,11 @@
+{
+  "id": "relay-station-status",
+  "name": "\u4e2d\u8f6c\u7ad9\u72b6\u6001",
+  "version": "0.5.2",
+  "description": "\u5728\u6807\u9898\u680f\u67e5\u770b\u5f53\u524d\u6a21\u578b\u4e0e\u8bf7\u6c42\u8fdb\u5ea6\uff0c\u70b9\u51fb\u6253\u5f00\u72ec\u7acb\u60ac\u6d6e\u7a97\u3002",
+  "repository": "sueenthear/codexpp-relay-station-status",
+  "engines": { "codexpp": 1 },
+  "renderer": "renderer.js",
+  "backend": { "script": "backend.mjs" },
+  "permissions": { "routes": ["/proxy-status", "/request-log/recent", "/model-catalog/public", "/provider-prices/public"] }
+}

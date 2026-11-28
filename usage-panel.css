@@ -1,0 +1,35 @@
+html, body, #app { margin: 0; height: 100%; width: 100%; background: transparent !important; }
+.relay-shell.shell { height: 100%; width: 100%; min-width: 0; display: flex; flex-direction: column; background: transparent; overflow: auto; }
+.relay-usage-toolbar { display: flex; justify-content: flex-end; padding: 8px 18px 0; }
+.relay-usage-toolbar:has([data-topbar-actions]:empty) { display: none; }
+.relay-shell.shell .gw-usage.cx-page, .relay-shell.shell .request-log-screen { padding: 8px 18px 12px; flex: 1; min-height: 0; background: transparent !important; }
+.relay-shell.shell .request-log-page { box-sizing: border-box; }
+:root .relay-shell.shell .request-log-page .cx-filters {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+}
+:root .relay-shell.shell .request-log-page .cx-filters > .cx-pills {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+:root .relay-shell.shell .request-log-page .cx-filters-trailing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.55fr);
+  width: 100%;
+  max-width: 468px;
+  min-width: 0;
+  justify-self: end;
+}
+:root .relay-shell.shell .request-log-page .cx-filters-trailing .app-select.request-log-select {
+  width: 100%;
+  min-width: 0;
+}
+:root .relay-shell.shell .request-log-page .cx-filters-trailing .request-log-select .app-select-trigger {
+  min-width: 0;
+}
+.relay-shell .request-log-page .mg-menu-wrap,
+.relay-shell .gw-usage .mg-menu-wrap { display: none; }
+:root.light { color-scheme: light; }
+:root.dark { color-scheme: dark; }
