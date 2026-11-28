@@ -16,7 +16,7 @@
 
 在 Codex++ 管理器的「拓展 → 社区拓展」搜索 `relay-station-status` 并安装，或者从
 [Releases](https://github.com/sueenthear/codexpp-relay-station-status/releases) 下载
-`relay-station-status-v0.5.3.zip`，解压到 Codex++ 的用户拓展目录。
+`relay-station-status-v0.5.4.zip`，解压到 Codex++ 的用户拓展目录。
 
 ## 数据与权限
 
@@ -41,3 +41,4 @@ New API 访问令牌保存在 Codex++ 拓展数据目录，使用 Windows DPAPI 
 
 本项目按 GNU Affero General Public License v3.0 发布。用量界面基于
 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) 2.9.0，原项目同样使用 AGPL-3.0。
+

@@ -72,7 +72,7 @@ export default ({ dataDir } = {}) => {
       return Boolean(panel);
     },
 
-    async openDetails({ dark, catalog, current } = {}) {
+    async openDetails({ dark, catalog, current, version: requestedVersion } = {}) {
       if (process.platform !== "win32") throw new Error("This panel requires Windows.");
       if (panel && panel.child.exitCode === null && !panel.child.killed) {
         const existing = panel;
@@ -82,7 +82,8 @@ export default ({ dataDir } = {}) => {
         return true;
       }
 
-      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", await version], {
+      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "",
+        requestedVersion || await version], {
         stdio: ["pipe", "pipe", "pipe"],
       });
       child.stdin.on("error", () => {});

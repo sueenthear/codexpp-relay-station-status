@@ -7,6 +7,8 @@ codexPlus.extension((ctx) => {
     waiting: "\u7b49\u5f85\u56de\u5305\u4e2d",
     generating: "\u6a21\u578b\u751f\u6210\u4e2d",
   };
+  const localProviderName = "\u672c\u5730\u670d\u52a1";
+  const repositoryUrl = "https://github.com/sueenthear/codexpp-relay-station-status";
   const style = document.createElement("style");
   style.setAttribute("data-codex-plus-ext", id);
   style.textContent = `
@@ -20,9 +22,11 @@ codexPlus.extension((ctx) => {
     :root[data-theme="dark"] #${id}{color:#f0f0f0}
     #${id}:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
     #${id}:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-    #${id} [data-copy]{display:flex;min-width:0;white-space:nowrap}
+    #${id} [data-copy]{display:flex;min-width:0;white-space:nowrap;align-items:baseline}
     #${id} [data-label]{overflow:hidden;text-overflow:ellipsis;min-width:0}
-    #${id} [data-clock]{flex:none;white-space:pre}
+    #${id} [data-detail]{overflow:hidden;color:#737b88;text-overflow:ellipsis;margin-left:5px}
+    :root[data-theme="dark"] #${id} [data-detail]{color:#9da6b5}
+    #${id}[data-phase="error"] [data-detail]{display:none}
     #${id} [data-dot]{flex:none;width:7px;height:7px;border-radius:50%}
     #${id}[data-phase="idle"] [data-dot]{background:#8b8f96}
     #${id}[data-phase="requesting"] [data-dot]{background:#2563eb}
@@ -43,14 +47,14 @@ codexPlus.extension((ctx) => {
   copy.dataset.copy = "";
   const label = document.createElement("span");
   label.dataset.label = "";
-  const clock = document.createElement("span");
-  clock.dataset.clock = "";
-  copy.append(label, clock);
+  const detail = document.createElement("span");
+  detail.dataset.detail = "";
+  copy.append(label, detail);
   button.append(dot, copy);
   ctx.listen(button, "click", () => {
     const dark = document.documentElement.dataset.theme === "dark";
     void syncDetails(true, dark).catch(() => {
-      if (active) ctx.toast("\u65e0\u6cd5\u6253\u5f00\u4e2d\u8f6c\u7ad9\u60ac\u6d6e\u7a97");
+      if (active) ctx.toast?.("\u65e0\u6cd5\u6253\u5f00\u4e2d\u8f6c\u7ad9\u60ac\u6d6e\u7a97");
     });
   });
 
@@ -65,6 +69,12 @@ codexPlus.extension((ctx) => {
   let catalogModel = "";
   let catalogProvider = "";
   let gatewayProviders = new Map();
+  let catalogGroups = new Map();
+  let catalogModels = new Map();
+  let providerByModel = new Map();
+  let catalogsLoading = false;
+  let catalogsAt = 0;
+  let requestLogSuppliers = new Map();
   let request;
   const progress = new Map();
   let recent = [];
@@ -81,6 +91,10 @@ codexPlus.extension((ctx) => {
     );
     const host = menu?.parentElement || slotHost;
     if (!host?.isConnected) return;
+    if (!active) {
+      if (button.isConnected) button.remove();
+      return;
+    }
     const placement = menu ? "menu" : "slot";
     if (button.dataset.placement !== placement) button.dataset.placement = placement;
     if (menu) {
@@ -106,17 +120,64 @@ codexPlus.extension((ctx) => {
   const normalizeThread = (value) => String(value || "").replace(/^local:/, "").trim();
   const text = (value) => String(value || "").replace(/\s+/g, " ").trim();
   const sameThread = (item) => thread && normalizeThread(item?.threadId) === thread;
+  const localService = (value) => /^Codex\+\+\s*本地服务$/i.test(text(value));
+
+  async function loadCatalog() {
+    if (catalogsLoading) return;
+    if (!active) return;
+    catalogsLoading = true;
+    try {
+      const catalog = await ctx.call("/model-catalog/public", {}, { timeout: 2500 });
+      if (!active || !Array.isArray(catalog?.models)) return;
+      const metadata = catalog.modelMetadata || {};
+      const models = catalog.models.map((id) => {
+        const entry = metadata[id] || {};
+        return { id: text(id), providerId: text(entry.codex_plus_group_id),
+          providerName: text(entry.codex_plus_group || entry.codex_plus_group_name) };
+      }).filter(({ id }) => id);
+      detailsModelProviders = new Map(models.filter(({ providerId }) => providerId)
+        .map(({ id, providerId }) => [id, providerId]));
+      catalogModels = new Map(models.map((model) => [model.id, model]));
+      catalogGroups = new Map(models.filter(({ providerId }) => providerId)
+        .map(({ providerId, providerName }) => [providerId, providerName]));
+      providerByModel = new Map(models.map(({ id, providerId }) => [id, providerId]));
+      catalogModel = text(catalog.model || catalog.default_model);
+      catalogProvider = text(catalog.provider_name || catalog.model_provider);
+      catalogsAt = Date.now();
+    } catch {
+      // Keep the last successful catalog; request names should still be readable.
+    } finally {
+      catalogsLoading = false;
+    }
+  }
+
+  async function loadProviders() {
+    if (!active) return;
+    try {
+      const result = await ctx.call("/provider-prices/public", {}, { timeout: 2000 });
+      const providers = result?.providers || result?.pool;
+      if (!active || !Array.isArray(providers)) return;
+      gatewayProviders = new Map(providers.map(({ id, name }) => [text(id), text(name)]).filter(([id]) => id));
+      providersAt = Date.now();
+      show();
+    } catch {
+      // Keep the last provider table.
+    }
+  }
 
   async function syncDetails(open, dark = false) {
-    const catalog = await ctx.call("/model-catalog/public", {}, { timeout: 2500 });
+    await loadCatalog();
     if (!active) return;
-    if (!Array.isArray(catalog?.models)) throw new Error("Model catalog unavailable");
-    const models = catalog.models.map((id) => {
-      const entry = catalog.modelMetadata?.[id];
-      return { id, providerId: entry?.codex_plus_group_id, providerName: entry?.codex_plus_group };
+    const models = [...catalogModels.values()];
+    if (!models.length) throw new Error("Model catalog unavailable");
+    const detailsSignature = JSON.stringify(currentSupplier());
+    const result = await ctx.backend.call(open ? "openDetails" : "updateCatalog", {
+      dark, catalog: models, current: currentSupplier(),
+      version: (await ctx.extension?.())?.version,
     });
-    detailsModelProviders = new Map(models.map(({ id, providerId }) => [id, providerId]));
-    detailsOpen = await ctx.backend.call(open ? "openDetails" : "updateCatalog", { dark, catalog: models, current: currentSupplier() });
+    detailsOpen = result;
+    if (open) detailsProvider = detailsSignature;
+    return result;
   }
 
   function currentSupplier() {
@@ -127,7 +188,7 @@ codexPlus.extension((ctx) => {
   }
 
   function updateDetailsProvider() {
-    if (!detailsOpen) return;
+    if (!detailsOpen || !active) return;
     const current = currentSupplier();
     const signature = JSON.stringify(current);
     if (signature === detailsProvider) return;
@@ -137,11 +198,38 @@ codexPlus.extension((ctx) => {
 
   function setView(phase, value, suffix = "") {
     if (button.dataset.phase !== phase) button.dataset.phase = phase;
-    if (label.textContent === value && clock.textContent === suffix) return;
+    if (label.textContent === value && detail.textContent === suffix) return;
     label.textContent = value;
-    clock.textContent = suffix;
-    button.title = `${value}${suffix}`;
+    detail.textContent = suffix;
+    button.title = suffix ? `${value} ${suffix}` : value;
     button.setAttribute("aria-label", `${title} \u00b7 ${button.title}`);
+  }
+
+  function providerFromLog(item) {
+    if (!item) return { id: "", name: "" };
+    const direct = text(item.providerId || item.relayId || item.provider);
+    return {
+      id: direct,
+      name: text(item.providerName || item.relayName || item.provider ||
+        requestLogSuppliers.get(normalizeThread(item.threadId))),
+    };
+  }
+
+  function providerFor(modelId, item) {
+    const fullModel = text(modelId);
+    const slash = fullModel.indexOf("/");
+    const prefix = slash > 0 ? fullModel.slice(0, slash) : "";
+    const meta = catalogModels.get(fullModel);
+    const logged = providerFromLog(item);
+    const requestName = text(item?.relayName);
+    const validRequestName = requestName && !localService(requestName) ? requestName : "";
+    const selected = text(model);
+    const selectedPrefix = selected.includes("/") ? selected.slice(0, selected.indexOf("/")) : "";
+    const id = meta?.providerId || providerByModel.get(fullModel) || detailsModelProviders.get(fullModel) ||
+      logged.id || selectedPrefix || prefix;
+    const mapped = catalogGroups.get(id) || gatewayProviders.get(id);
+    const name = mapped || meta?.providerName || logged.name || validRequestName;
+    return { id, name: localService(name) ? "" : text(name), prefix };
   }
 
   function updateProgress(live) {
@@ -174,14 +262,15 @@ codexPlus.extension((ctx) => {
       const phase = request.phase === "generating" ? "generating" : sentAt ? "waiting" : "requesting";
       const fullModel = text(request.model || request.upstreamModel || model);
       const slash = fullModel.indexOf("/");
-      const provider = text(request.relayName) || (slash > 0 ? fullModel.slice(0, slash) : "") ||
-        providerHint || "\u672a\u77e5\u4f9b\u5e94\u5546";
-      const modelName = text(request.upstreamModel) || (slash > 0 ? fullModel.slice(slash + 1) : fullModel);
+      const routed = providerFor(fullModel, request);
+      const provider = routed.name || providerHint || routed.prefix || "\u672a\u77e5\u4f9b\u5e94\u5546";
+      const upstream = text(request.upstreamModel);
+      const modelName = upstream || (slash > 0 ? fullModel.slice(slash + 1) : fullModel);
       const started = Number(request.startedAtMs) || now;
       const phaseStart = phase === "generating" ? started + (firstToken > 0 ? firstToken : 0) : sentAt || now;
       const elapsed = Math.max(0, Math.floor((now - phaseStart) / 1000));
-      const suffix = phase === "requesting" ? "" : ` \u00b7 ${elapsed}s`;
-      setView(phase, `${labels[phase]}>>>${provider}/${modelName || "\u672a\u77e5\u6a21\u578b"}`, suffix);
+      const suffix = phase === "requesting" ? "" : `${elapsed}s`;
+      setView(phase, `${labels[phase]} ${provider}/${modelName || "\u672a\u77e5\u6a21\u578b"}`, suffix);
       return;
     }
     const completed = recent.find(sameThread);
@@ -192,9 +281,8 @@ codexPlus.extension((ctx) => {
       return;
     }
     const slash = model.indexOf("/");
-    const providerId = slash > 0 ? model.slice(0, slash) : "";
-    const provider = gatewayProviders.get(providerId) || providerHint || providerId || catalogProvider ||
-      "\u672a\u77e5\u4f9b\u5e94\u5546";
+    const routed = providerFor(model, recent.find(sameThread) || request);
+    const provider = routed.name || providerHint || routed.prefix || catalogProvider || "\u672a\u77e5\u4f9b\u5e94\u5546";
     const modelName = slash > 0 ? model.slice(slash + 1) : model;
     setView("idle", model ? `${provider}/${modelName}` : "\u672a\u9009\u62e9\u6a21\u578b");
   }
@@ -224,6 +312,11 @@ codexPlus.extension((ctx) => {
       if (!active || normalizeThread(ctx.currentSessionId()) !== currentThread || !Array.isArray(logs?.entries)) return;
       const entries = logs.entries.filter((entry) => sameThread(entry) && entry.state !== "running" &&
         entry.state !== "cancelled" && entry.state !== "canceled");
+      for (const entry of logs.entries.filter(sameThread)) {
+        const item = providerFromLog(entry);
+        const name = item.name && !localService(item.name) ? item.name : "";
+        if (name) requestLogSuppliers.set(currentThread, name);
+      }
       const completedAt = (entry) => Number(entry.timestampMs) ||
         (Number(entry.startedAtMs || 0) + Number(entry.durationMs || 0));
       entries.sort((a, b) => completedAt(b) - completedAt(a));
@@ -243,22 +336,13 @@ codexPlus.extension((ctx) => {
     readSelection();
     const polledThread = thread;
     try {
+      if (!active) return;
       if ((!model || (!providerHint && !model.includes("/"))) && Date.now() - catalogAt > 5000) {
         catalogAt = Date.now();
-        void ctx.call("/model-catalog/public", {}, { timeout: 2000 }).then((catalog) => {
-          if (!active) return;
-          catalogModel = text(catalog?.model || catalog?.default_model);
-          catalogProvider = text(catalog?.provider_name || catalog?.model_provider);
-        }).catch(() => {});
+        void loadCatalog();
       }
-      if (model.includes("/") && Date.now() - providersAt >= 30_000) {
-        providersAt = Date.now();
-        void ctx.call("/provider-prices/public", {}, { timeout: 2000 }).then(({ providers }) => {
-          if (!active || !Array.isArray(providers)) return;
-          gatewayProviders = new Map(providers.map(({ id, name }) => [id, name]));
-          show();
-        }).catch(() => {});
-      }
+      if (Date.now() - catalogsAt > 15_000) void loadCatalog();
+      if (Date.now() - providersAt >= 30_000) void loadProviders();
       if (!polledThread) return;
       void pollLogs(polledThread);
       const live = await ctx.call("/proxy-status", {}, { timeout: 2200 }).catch(() => null);
@@ -276,6 +360,7 @@ codexPlus.extension((ctx) => {
         show();
         updateDetailsProvider();
       }
+      queueMicrotask(() => { if (!active) button.remove(); });
     }
   }
 
@@ -288,6 +373,7 @@ codexPlus.extension((ctx) => {
       active = false;
       button.remove();
       style.remove();
+      queueMicrotask(() => { if (!active) button.remove(); });
     };
   });
   ctx.setInterval(poll, 150);

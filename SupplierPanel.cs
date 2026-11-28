@@ -25,6 +25,7 @@ internal sealed class SupplierPanel : IDisposable
     private const string NewApiLabel = "New API";
     private const string Sub2ApiLabel = "Sub2API";
     private const string CustomLabel = "自定义";
+    private const string RepositoryUrl = "https://github.com/sueenthear/codexpp-relay-station-status";
     private static readonly ControlTemplate CompactScrollTemplate = (ControlTemplate)XamlReader.Parse(@"
 <ControlTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
                  xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ScrollViewer"">
@@ -251,16 +252,30 @@ internal sealed class SupplierPanel : IDisposable
 
     private FrameworkElement BuildSettings(string version)
     {
-        var settings = new StackPanel { Margin = new Thickness(16, 10, 16, 12) };
-        var slider = new Slider { Minimum = 35, Maximum = 100, Value = preferences.opacity,
-            TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
-        var percent = Caption(preferences.opacity.ToString() + "%", text);
-        var transparency = new DockPanel();
-        percent.Width = 42;
+        var content = new StackPanel { Margin = new Thickness(16, 10, 16, 14) };
+        content.Children.Add(Caption("外观", text, 13));
+        var appearanceHint = Caption("调整悬浮窗的背景与透明程度。", muted, 11);
+        appearanceHint.Margin = new Thickness(0, 2, 0, 6);
+        content.Children.Add(appearanceHint);
+
+        var appearance = new StackPanel { Margin = new Thickness(12, 9, 12, 9) };
+        var opacityHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+        var opacityName = Caption("背景不透明度", text, 12);
+        opacityName.FontWeight = FontWeights.SemiBold;
+        opacityHeader.Children.Add(opacityName);
+        var percent = Caption(preferences.opacity.ToString() + "%", accent, 12);
+        percent.FontWeight = FontWeights.SemiBold;
+        percent.Width = 44;
         percent.TextAlignment = TextAlignment.Right;
         DockPanel.SetDock(percent, Dock.Right);
-        transparency.Children.Add(percent);
-        transparency.Children.Add(slider);
+        opacityHeader.Children.Add(percent);
+        appearance.Children.Add(opacityHeader);
+        var slider = new Slider
+        {
+            Minimum = 35, Maximum = 100, Value = preferences.opacity,
+            TickFrequency = 1, IsSnapToTickEnabled = true,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         AutomationProperties.SetName(slider, "背景不透明度");
         slider.ValueChanged += (sender, input) =>
         {
@@ -269,61 +284,91 @@ internal sealed class SupplierPanel : IDisposable
             ApplyAppearance();
             SavePanel();
         };
-        AddSetting(settings, "背景不透明度", transparency);
+        appearance.Children.Add(slider);
 
-        var color = new TextBox { Text = preferences.background, MaxLength = 7 };
-        StyleInput(color, "背景色");
+        var colorRow = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+        colorRow.ColumnDefinitions.Add(new ColumnDefinition());
+        colorRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(128) });
+        var colorName = Caption("背景色", text, 12);
+        colorName.VerticalAlignment = VerticalAlignment.Center;
+        colorRow.Children.Add(colorName);
+        var color = new TextBox
+        {
+            Text = preferences.background, MaxLength = 7, Height = 28,
+            Margin = new Thickness(8, 0, 0, 0), VerticalContentAlignment = VerticalAlignment.Center
+        };
+        StyleInput(color, "背景色 RGB 字符串");
         color.ToolTip = "#FFFFFF";
         color.LostFocus += (sender, input) => CommitColor(color);
         color.KeyDown += (sender, input) => { if (input.Key == Key.Enter) CommitColor(color); };
-        AddSetting(settings, "背景色", color);
+        Grid.SetColumn(color, 1);
+        colorRow.Children.Add(color);
+        appearance.Children.Add(colorRow);
+        content.Children.Add(Card(appearance));
 
-        var repository = new TextBox { Text = preferences.repository, MaxLength = 800 };
-        StyleInput(repository, "仓库地址");
-        var link = FlatButton("↗", track, accent);
-        link.Width = 30;
-        link.Margin = new Thickness(4, 0, 0, 0);
+        var projectTitle = Caption("项目", text, 13);
+        projectTitle.Margin = new Thickness(0, 12, 0, 0);
+        content.Children.Add(projectTitle);
+        var projectHint = Caption("开源地址与当前安装版本。", muted, 11);
+        projectHint.Margin = new Thickness(0, 2, 0, 6);
+        content.Children.Add(projectHint);
+
+        var project = new StackPanel { Margin = new Thickness(12, 9, 12, 9) };
+        var repositoryName = Caption("仓库地址", text, 12);
+        repositoryName.FontWeight = FontWeights.SemiBold;
+        repositoryName.Margin = new Thickness(0, 0, 0, 6);
+        project.Children.Add(repositoryName);
+        var repository = new TextBlock
+        {
+            Text = RepositoryUrl, Foreground = accent, FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+        };
+        repository.ToolTip = RepositoryUrl;
+        AutomationProperties.SetName(repository, "仓库地址");
+        var link = FlatButton("打开", track, accent);
+        link.Height = 28;
+        link.Width = 54;
+        link.Margin = new Thickness(8, 0, 0, 0);
         link.ToolTip = "打开仓库网页";
         AutomationProperties.SetName(link, "打开仓库网页");
         var address = new DockPanel();
         DockPanel.SetDock(link, Dock.Right);
         address.Children.Add(link);
         address.Children.Add(repository);
-        link.IsEnabled = WebAddress(repository.Text) != null;
-        repository.TextChanged += (sender, input) => link.IsEnabled = WebAddress(repository.Text) != null;
-        repository.LostFocus += (sender, input) =>
-        {
-            var uri = WebAddress(repository.Text);
-            if (uri == null && !string.IsNullOrWhiteSpace(repository.Text)) { repository.Text = preferences.repository; return; }
-            preferences.repository = uri == null ? "" : uri.AbsoluteUri;
-            SavePanel();
-        };
         link.Click += (sender, input) =>
         {
-            var uri = WebAddress(repository.Text);
+            var uri = WebAddress(RepositoryUrl);
             if (uri == null) return;
             try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
             catch (System.ComponentModel.Win32Exception) { }
         };
-        AddSetting(settings, "仓库地址", address);
-        AddSetting(settings, "版本信息", Caption(version, text));
-        return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = settings,
+        project.Children.Add(address);
+        var versionRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        versionRow.ColumnDefinitions.Add(new ColumnDefinition());
+        versionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var versionName = Caption("版本信息", muted, 11);
+        versionName.VerticalAlignment = VerticalAlignment.Center;
+        versionRow.Children.Add(versionName);
+        var versionValue = Caption(version, text, 12);
+        versionValue.FontWeight = FontWeights.SemiBold;
+        versionValue.MinWidth = 44;
+        versionValue.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(versionValue, 1);
+        versionRow.Children.Add(versionValue);
+        if (string.IsNullOrWhiteSpace(version)) versionRow.ToolTip = "版本信息未提供";
+        project.Children.Add(versionRow);
+        content.Children.Add(Card(project));
+        return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = content,
             Template = CompactScrollTemplate, Foreground = scrollGrip };
     }
 
-    private void AddSetting(StackPanel settings, string label, FrameworkElement control)
+    private Border Card(FrameworkElement content)
     {
-        var row = new Grid { MinHeight = 47, Margin = new Thickness(0, 0, 8, 0) };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(102) });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        var caption = Caption(label, text);
-        caption.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(caption);
-        control.VerticalAlignment = VerticalAlignment.Center;
-        if (control is Control) control.MinHeight = 27;
-        Grid.SetColumn(control, 1);
-        row.Children.Add(control);
-        settings.Children.Add(new Border { BorderBrush = rule, BorderThickness = new Thickness(0, 0, 0, 1), Child = row });
+        return new Border
+        {
+            Background = activeTrack, BorderBrush = rule, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7), Padding = new Thickness(1), Child = content, Margin = new Thickness(0, 0, 7, 0)
+        };
     }
 
     private static Uri WebAddress(string value)
@@ -1069,8 +1114,7 @@ internal sealed class SupplierPanel : IDisposable
             var value = ReadJson<PanelPreferences>("panel.json") ?? new PanelPreferences();
             value.opacity = value.opacity >= 35 && value.opacity <= 100 ? value.opacity : 86;
             value.tab = value.tab >= 0 && value.tab <= 3 ? value.tab : 0;
-            if (string.IsNullOrWhiteSpace(value.repository))
-                value.repository = "https://github.com/sueenthear/codexpp-relay-station-status";
+            value.repository = RepositoryUrl;
             return value;
         }
 
