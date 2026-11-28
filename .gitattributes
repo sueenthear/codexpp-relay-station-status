@@ -1,0 +1,5 @@
+# Preserve the Windows line endings used by the native and PowerShell sources.
+* text eol=crlf
+*.png binary
+*.dll binary
+*.exe binary

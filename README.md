@@ -16,7 +16,7 @@
 
 在 Codex++ 管理器的「拓展 → 社区拓展」搜索 `relay-station-status` 并安装，或者从
 [Releases](https://github.com/sueenthear/codexpp-relay-station-status/releases) 下载
-`relay-station-status-v0.5.2.zip`，解压到 Codex++ 的用户拓展目录。
+`relay-station-status-v0.5.3.zip`，解压到 Codex++ 的用户拓展目录。
 
 ## 数据与权限
 
