@@ -18,6 +18,14 @@
 [Releases](https://github.com/sueenthear/codexpp-relay-station-status/releases) 下载
 `relay-station-status-v0.5.4.zip`，解压到 Codex++ 的用户拓展目录。
 
+## 更新记录
+
+### 0.5.4
+
+- 本地 Codex++ 服务请求会恢复真实供应商分组名称。
+- 请求状态改为“阶段 + 供应商/模型 + 灰色计时”，取消 `>>>`。
+- 设置页重新整理为外观与项目区域，仓库地址改为只读标签。
+
 ## 数据与权限
 
 拓展只读取本地 Codex++ 网关配置，并请求已配置中转站的计费和模型目录接口。
