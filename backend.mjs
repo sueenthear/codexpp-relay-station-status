@@ -61,6 +61,10 @@ export default ({ dataDir } = {}) => {
   }
 
   return {
+    async loadProviderCatalog() {
+      return usageCommand("load_gateway");
+    },
+
     async updateCatalog({ catalog, current } = {}) {
       if (!panel || panel.child.exitCode !== null || panel.child.killed) return false;
       await sync(panel.child, catalog, current);

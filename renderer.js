@@ -154,8 +154,11 @@ codexPlus.extension((ctx) => {
   async function loadProviders() {
     if (!active) return;
     try {
-      const result = await ctx.call("/provider-prices/public", {}, { timeout: 2000 });
-      const providers = result?.providers || result?.pool;
+      const [prices, usage] = await Promise.all([
+        ctx.call("/provider-prices/public", {}, { timeout: 2000 }).catch(() => null),
+        ctx.backend.call("loadProviderCatalog").catch(() => null),
+      ]);
+      const providers = prices?.providers || usage?.pool || prices?.pool;
       if (!active || !Array.isArray(providers)) return;
       gatewayProviders = new Map(providers.map(({ id, name }) => [text(id), text(name)]).filter(([id]) => id));
       providersAt = Date.now();
