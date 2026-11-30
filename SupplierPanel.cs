@@ -533,18 +533,17 @@ internal sealed class SupplierPanel : IDisposable
         grid.Children.Add(cell);
     }
 
-    public bool Receive(string line, Action<Message> setAnchorHover)
+    public void Receive(string line, Action<Message> handleWindowMessage = null)
     {
         Message message;
         try { message = json.Deserialize<Message>(line); }
-        catch (ArgumentException) { return false; }
-        catch (InvalidOperationException) { return false; }
-        if (message == null) return false;
-        if (message.type == "activate") return true;
-        if (message.type == "anchorHover")
+        catch (ArgumentException) { return; }
+        catch (InvalidOperationException) { return; }
+        if (message == null) return;
+        if (message.type == "trigger" || message.type == "anchorHover")
         {
-            setAnchorHover(message);
-            return false;
+            if (handleWindowMessage != null) handleWindowMessage(message);
+            return;
         }
         if (message.type == "inventory") SetInventory(message.suppliers ?? new Supplier[0]);
         if (message.type == "billing" && message.result != null) ShowBilling(message.request, message.result);
@@ -554,7 +553,6 @@ internal sealed class SupplierPanel : IDisposable
             currentSupplier = message.supplierId;
             foreach (var state in states.Values) UpdateCurrent(state);
         }
-        return false;
     }
 
     private void SetInventory(Supplier[] entries)
@@ -1036,8 +1034,8 @@ internal sealed class SupplierPanel : IDisposable
     {
         public string type { get; set; }
         public bool hovered { get; set; }
+        public bool togglePin { get; set; }
         public AnchorBounds anchor { get; set; }
-        public ViewportBounds viewport { get; set; }
         public Supplier[] suppliers { get; set; }
         public int request { get; set; }
         public Billing result { get; set; }
@@ -1047,12 +1045,8 @@ internal sealed class SupplierPanel : IDisposable
 
     public sealed class AnchorBounds
     {
-        public double bottom { get; set; }
-    }
-
-    public sealed class ViewportBounds
-    {
-        public double scale { get; set; }
+        public double right { get; set; }
+        public double top { get; set; }
     }
 
     public sealed class UsageMessage

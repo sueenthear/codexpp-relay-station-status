@@ -3,13 +3,12 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { readGateway, querySupplier, supplierInventory } from "./suppliers.mjs";
 import { usageCommand } from "./usage-data.mjs";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 
 export default ({ dataDir } = {}) => {
   let panel;
   let inventory = [];
-  let anchor = null;
-  const version = readFile(new URL("./codexpp.json", import.meta.url), "utf8").then((text) => JSON.parse(text).version);
+  const { version } = JSON.parse(readFileSync(new URL("./codexpp.json", import.meta.url), "utf8"));
 
   function send(child, message) {
     if (!child.stdin.destroyed && child.exitCode === null) child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -75,25 +74,24 @@ export default ({ dataDir } = {}) => {
       return Boolean(panel);
     },
 
-    setAnchorHover({ hovered, anchor: bounds, viewport } = {}) {
-      if (hovered === true && bounds && viewport) anchor = { bounds, viewport };
-      if (panel) send(panel.child, { type: "anchorHover", hovered: hovered === true, ...(anchor || {}) });
+    setAnchorHover({ hovered } = {}) {
+      if (panel) send(panel.child, { type: "anchorHover", hovered: hovered === true });
       return Boolean(panel);
     },
 
-    async openDetails({ dark, catalog, current, version: requestedVersion } = {}) {
+    async openDetails({ dark, catalog, current, anchor, togglePin } = {}) {
       if (process.platform !== "win32") throw new Error("This panel requires Windows.");
+      const trigger = { type: "trigger", anchor, togglePin: togglePin === true };
       if (panel && panel.child.exitCode === null && !panel.child.killed) {
         const existing = panel;
+        send(existing.child, trigger);
         await existing.ready;
         await sync(existing.child, catalog, current);
-        send(existing.child, { type: "activate" });
         return true;
       }
 
-      const panelVersion = requestedVersion || await version;
-      const executable = fileURLToPath(new URL(`./details-window-v${panelVersion}.exe`, import.meta.url));
-      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", panelVersion], {
+      const executable = fileURLToPath(new URL(`./details-window-v${version}.exe`, import.meta.url));
+      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", version, "--controlled"], {
         stdio: ["pipe", "pipe", "pipe"],
       });
       child.stdin.on("error", () => {});
@@ -124,8 +122,8 @@ export default ({ dataDir } = {}) => {
         output.close();
         if (panel?.child === child) panel = undefined;
       });
+      send(child, trigger);
       await ready;
-      if (anchor) send(child, { type: "anchorHover", hovered: true, ...anchor });
       await sync(child, catalog, current);
       return true;
     },

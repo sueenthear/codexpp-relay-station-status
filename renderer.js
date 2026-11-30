@@ -39,6 +39,7 @@ codexPlus.extension((ctx) => {
   button.id = id;
   button.type = "button";
   button.setAttribute("data-codex-plus-ext", id);
+  button.setAttribute("aria-haspopup", "dialog");
   const dot = document.createElement("span");
   dot.dataset.dot = "";
   dot.setAttribute("aria-hidden", "true");
@@ -50,26 +51,25 @@ codexPlus.extension((ctx) => {
   detail.dataset.detail = "";
   copy.append(label, detail);
   button.append(dot, copy);
-  ctx.listen(button, "pointerenter", () => {
-    anchorHovered = true;
-    void ctx.backend.call("setAnchorHover", {
-      hovered: true,
-      anchor: button.getBoundingClientRect().toJSON(),
-      viewport: { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio || 1 },
-    }).catch(() => {});
+  function triggerDetails(togglePin) {
+    const view = document.defaultView;
+    const anchor = {
+      right: view.screenX + view.outerWidth,
+      top: view.screenY + button.getBoundingClientRect().bottom * (view.outerWidth / view.innerWidth),
+    };
     const dark = document.documentElement.dataset.theme === "dark";
-    void syncDetails(true, dark).catch(() => {
+    void syncDetails(true, { dark, anchor, togglePin }).catch(() => {
       if (active) ctx.toast?.("\u65e0\u6cd5\u6253\u5f00\u4e2d\u8f6c\u7ad9\u60ac\u6d6e\u7a97");
     });
-  });
+  }
+  ctx.listen(button, "pointerenter", () => triggerDetails(false));
   ctx.listen(button, "pointerleave", () => {
-    anchorHovered = false;
     void ctx.backend.call("setAnchorHover", { hovered: false }).catch(() => {});
   });
+  ctx.listen(button, "click", () => triggerDetails(true));
 
   let slotHost;
   let active = true;
-  let anchorHovered = false;
   let detailsOpen = false;
   let detailsProvider = "";
   let detailsModelProviders = new Map();
@@ -178,19 +178,16 @@ codexPlus.extension((ctx) => {
     }
   }
 
-  async function syncDetails(open, dark = false) {
-    await loadCatalog();
+  async function syncDetails(open, options = {}) {
+    if (!open) await loadCatalog();
     if (!active) return;
-    if (open && !anchorHovered) return false;
     const models = [...catalogModels.values()];
-    if (!models.length) throw new Error("Model catalog unavailable");
-    const detailsSignature = JSON.stringify(currentSupplier());
+    const current = currentSupplier();
     const result = await ctx.backend.call(open ? "openDetails" : "updateCatalog", {
-      dark, catalog: models, current: currentSupplier(),
-      version: (await ctx.extension?.())?.version,
+      catalog: models, current, ...options,
     });
     detailsOpen = result;
-    if (open) detailsProvider = detailsSignature;
+    if (open) detailsProvider = JSON.stringify(current);
     return result;
   }
 

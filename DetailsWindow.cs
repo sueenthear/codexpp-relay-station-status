@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Text;
-using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Threading.Tasks;
 using System.Windows;
@@ -14,15 +13,6 @@ using System.Windows.Threading;
 
 internal static class DetailsWindow
 {
-    private static IntPtr ownerWindow;
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint { public int X, Y; }
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
-    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd, ref NativePoint point);
-
     private const string Layout = @"
 <Window xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
         xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
@@ -47,10 +37,12 @@ internal static class DetailsWindow
     {
         Console.SetIn(new StreamReader(Console.OpenStandardInput(), Encoding.UTF8));
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
-        ownerWindow = GetForegroundWindow();
         var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         bool dark = args.Length > 0 && args[0] == "dark";
+        bool controlled = args.Length > 3 && args[3] == "--controlled";
         var window = (Window)XamlReader.Parse(Layout);
+        window.WindowStartupLocation = controlled ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen;
+        window.ShowActivated = !controlled;
         var surface = (Border)window.FindName("Surface");
         var closeButton = (Button)window.FindName("CloseButton");
         var shell = (Grid)window.FindName("Shell");
@@ -64,30 +56,43 @@ internal static class DetailsWindow
             window, args.Length > 2 ? args[2] : "");
         shell.Children.Insert(0, panel.View);
         var closeWhenOutside = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-        bool anchorHovered = true;
-        bool panelHovered = false;
+        bool anchorHovered = false;
+        bool pinned = false;
+        bool dismissing = false;
+        Action dismiss = () =>
+        {
+            if (dismissing || !window.IsVisible) return;
+            dismissing = true;
+            closeWhenOutside.Stop();
+            pinned = false;
+            anchorHovered = false;
+            if (panel.CacheUiEnabled) window.Hide();
+            else window.Close();
+            dismissing = false;
+        };
         Action scheduleClose = () =>
         {
             closeWhenOutside.Stop();
-            if (anchorHovered || panelHovered) return;
+            if (dismissing || !window.IsVisible || anchorHovered || window.IsMouseOver || pinned) return;
             closeWhenOutside.Start();
         };
         closeWhenOutside.Tick += (sender, input) =>
         {
             closeWhenOutside.Stop();
-            if (!anchorHovered && !panelHovered) HideOrClose(window, panel);
+            if (!anchorHovered && !window.IsMouseOver && !pinned) dismiss();
         };
         window.MouseEnter += (sender, input) =>
         {
-            panelHovered = true;
             closeWhenOutside.Stop();
         };
         window.MouseLeave += (sender, input) =>
         {
-            panelHovered = false;
             scheduleClose();
         };
-        window.Deactivated += (sender, input) => HideOrClose(window, panel);
+        window.Deactivated += (sender, input) =>
+        {
+            if (!pinned) dismiss();
+        };
 
         surface.MouseLeftButtonDown += (sender, input) =>
         {
@@ -99,17 +104,16 @@ internal static class DetailsWindow
         {
             if (!input.Handled && input.LeftButton == MouseButtonState.Pressed) window.DragMove();
         };
-        closeButton.Click += (sender, input) => HideOrClose(window, panel);
+        closeButton.Click += (sender, input) => dismiss();
         window.PreviewKeyDown += (sender, input) =>
         {
             if (input.Key == Key.Escape)
-                HideOrClose(window, panel);
+                dismiss();
         };
         window.SourceInitialized += (sender, input) =>
         {
             panel.RestoreSize();
-            PositionAtCursor(window);
-            var source = (HwndSource)PresentationSource.FromVisual(window);
+            var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
             source.AddHook(delegate(IntPtr handle, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
             {
                 const int nonClientHitTest = 0x0084;
@@ -123,43 +127,51 @@ internal static class DetailsWindow
                 return new IntPtr(edge);
             });
         };
-        window.ContentRendered += (sender, input) =>
-        {
-            Console.Out.WriteLine("ready");
-            Console.Out.Flush();
-        };
+        if (!controlled)
+            window.ContentRendered += (sender, input) => Console.Out.WriteLine("ready");
         window.Closed += (sender, input) =>
         {
             closeWhenOutside.Stop();
             panel.Dispose();
         };
 
+        if (controlled)
+        {
+            application.MainWindow = window;
+            new WindowInteropHelper(window).EnsureHandle();
+            Console.Out.WriteLine("ready");
+        }
         Task.Run(() => ReadCommands(window, panel, message =>
         {
-            anchorHovered = message.hovered;
-            if (message.hovered && message.anchor != null && message.viewport != null)
-                PositionAtAnchor(window, message.anchor.bottom, message.viewport.scale);
-            if (anchorHovered) closeWhenOutside.Stop();
-            else scheduleClose();
+            if (message.type == "trigger")
+            {
+                if (pinned)
+                {
+                    if (message.togglePin) dismiss();
+                    return;
+                }
+                if (message.anchor == null) return;
+                pinned = message.togglePin;
+                anchorHovered = true;
+                closeWhenOutside.Stop();
+                window.Left = message.anchor.right - window.Width;
+                window.Top = message.anchor.top;
+                if (!window.IsVisible) window.Show();
+            }
+            else if (message.type == "anchorHover")
+            {
+                anchorHovered = message.hovered;
+                if (anchorHovered) closeWhenOutside.Stop();
+                else scheduleClose();
+            }
         }));
-        application.Run(window);
+        if (controlled) application.Run();
+        else application.Run(window);
     }
 
     private static Brush Brush(string hex)
     {
         return (Brush)new BrushConverter().ConvertFromString(hex);
-    }
-
-    private static void HideOrClose(Window window, SupplierPanel panel)
-    {
-        if (panel.CacheUiEnabled) window.Hide();
-        else window.Close();
-    }
-
-    private static void ShowCachedWindow(Window window)
-    {
-        window.Show();
-        window.Activate();
     }
 
     private static int ResizeEdge(Point point, double width, double height)
@@ -177,38 +189,7 @@ internal static class DetailsWindow
         return left ? 10 : right ? 11 : 0; // HTLEFT, HTRIGHT
     }
 
-    private static void PositionAtCursor(Window window)
-    {
-        var position = System.Windows.Forms.Cursor.Position;
-        var area = System.Windows.Forms.Screen.FromPoint(position).WorkingArea;
-        var transform = PresentationSource.FromVisual(window).CompositionTarget.TransformFromDevice;
-        var cursor = transform.Transform(new Point(position.X, position.Y));
-        var upperLeft = transform.Transform(new Point(area.Left, area.Top));
-        var lowerRight = transform.Transform(new Point(area.Right, area.Bottom));
-        window.Left = Math.Max(upperLeft.X, Math.Min(cursor.X - window.Width / 2, lowerRight.X - window.Width));
-        window.Top = Math.Max(upperLeft.Y, Math.Min(cursor.Y + 12, lowerRight.Y - window.Height));
-    }
-
-    private static void PositionAtAnchor(Window window, double anchorBottom, double scale)
-    {
-        NativeRect bounds;
-        var origin = new NativePoint();
-        if (ownerWindow == IntPtr.Zero || !GetWindowRect(ownerWindow, out bounds) ||
-            !ClientToScreen(ownerWindow, ref origin))
-        {
-            PositionAtCursor(window);
-            return;
-        }
-
-        if (scale <= 0) scale = 1;
-        var transform = PresentationSource.FromVisual(window).CompositionTarget.TransformFromDevice;
-        var right = transform.Transform(new Point(bounds.Right, bounds.Bottom));
-        var top = transform.Transform(new Point(origin.X, origin.Y + anchorBottom * scale));
-        window.Left = right.X - window.Width;
-        window.Top = top.Y;
-    }
-
-    private static void ReadCommands(Window window, SupplierPanel panel, Action<SupplierPanel.Message> setAnchorHover)
+    private static void ReadCommands(Window window, SupplierPanel panel, Action<SupplierPanel.Message> handleWindowMessage)
     {
         // Pipe EOF closes the panel when Codex++ stops the background extension.
         try
@@ -219,9 +200,7 @@ internal static class DetailsWindow
                 var line = command;
                 window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                 {
-                    if (!panel.Receive(line, setAnchorHover)) return;
-                    if (window.IsVisible) window.Activate();
-                    else ShowCachedWindow(window);
+                    panel.Receive(line, handleWindowMessage);
                 }));
             }
         }
