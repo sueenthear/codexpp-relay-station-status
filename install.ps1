@@ -22,7 +22,11 @@ Copy-Item -LiteralPath (Join-Path $source 'details-window.exe') -Destination (Jo
 $webview = Join-Path $source '..\webview2'
 foreach ($file in @('lib\net462\Microsoft.Web.WebView2.Core.dll', 'lib\net462\Microsoft.Web.WebView2.Wpf.dll',
     'runtimes\win-x64\native\WebView2Loader.dll')) {
-  Copy-Item -LiteralPath (Join-Path $webview $file) -Destination (Join-Path $dest (Split-Path $file -Leaf)) -Force
+  $from = Join-Path $webview $file
+  $to = Join-Path $dest (Split-Path $file -Leaf)
+  if (!(Test-Path -LiteralPath $to) -or (Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $to).Hash) {
+    Copy-Item -LiteralPath $from -Destination $to -Force
+  }
 }
 Copy-Item -LiteralPath (Join-Path $source 'usage-web') -Destination $dest -Recurse -Force
 & (Join-Path $source '..\extension-mcp.ps1') -Name reload -TimeoutSeconds 12

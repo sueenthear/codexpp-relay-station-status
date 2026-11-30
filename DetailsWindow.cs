@@ -156,9 +156,8 @@ internal static class DetailsWindow
         else window.Close();
     }
 
-    private static void ShowAtCursor(Window window)
+    private static void ShowCachedWindow(Window window)
     {
-        PositionAtCursor(window);
         window.Show();
         window.Activate();
     }
@@ -222,7 +221,7 @@ internal static class DetailsWindow
                 {
                     if (!panel.Receive(line, setAnchorHover)) return;
                     if (window.IsVisible) window.Activate();
-                    else ShowAtCursor(window);
+                    else ShowCachedWindow(window);
                 }));
             }
         }
