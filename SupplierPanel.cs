@@ -119,6 +119,7 @@ internal sealed class SupplierPanel : IDisposable
 
     public Grid View { get; private set; }
     public Grid DragArea { get; private set; }
+    public bool CacheUiEnabled { get { return preferences.cacheUi != false; } }
 
     internal SupplierPanel(bool dark, string dataDir, Border surface, Window window = null, string version = "")
     {
@@ -285,6 +286,28 @@ internal sealed class SupplierPanel : IDisposable
             SavePanel();
         };
         appearance.Children.Add(slider);
+
+        var cacheRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = false };
+        var cacheDescription = new StackPanel();
+        var cacheName = Caption("界面缓存", text, 12);
+        cacheName.FontWeight = FontWeights.SemiBold;
+        cacheDescription.Children.Add(cacheName);
+        var cacheHint = Caption("保留已加载界面，加快再次打开。", muted, 11);
+        cacheHint.Margin = new Thickness(0, 2, 0, 0);
+        cacheDescription.Children.Add(cacheHint);
+        cacheRow.Children.Add(cacheDescription);
+        var cacheToggle = new CheckBox
+        {
+            IsChecked = preferences.cacheUi != false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 2, 0)
+        };
+        AutomationProperties.SetName(cacheToggle, "界面缓存");
+        cacheToggle.Checked += (sender, input) => { preferences.cacheUi = true; SavePanel(); };
+        cacheToggle.Unchecked += (sender, input) => { preferences.cacheUi = false; SavePanel(); };
+        DockPanel.SetDock(cacheToggle, Dock.Right);
+        cacheRow.Children.Add(cacheToggle);
+        appearance.Children.Add(cacheRow);
 
         var colorRow = new Grid { Margin = new Thickness(0, 7, 0, 0) };
         colorRow.ColumnDefinitions.Add(new ColumnDefinition());
@@ -510,7 +533,7 @@ internal sealed class SupplierPanel : IDisposable
         grid.Children.Add(cell);
     }
 
-    public bool Receive(string line)
+    public bool Receive(string line, Action<Message> setAnchorHover)
     {
         Message message;
         try { message = json.Deserialize<Message>(line); }
@@ -518,6 +541,11 @@ internal sealed class SupplierPanel : IDisposable
         catch (InvalidOperationException) { return false; }
         if (message == null) return false;
         if (message.type == "activate") return true;
+        if (message.type == "anchorHover")
+        {
+            setAnchorHover(message);
+            return false;
+        }
         if (message.type == "inventory") SetInventory(message.suppliers ?? new Supplier[0]);
         if (message.type == "billing" && message.result != null) ShowBilling(message.request, message.result);
         if (message.type == "usageResult" && message.resultJson != null) usagePane.Reply(message.resultJson);
@@ -1007,11 +1035,24 @@ internal sealed class SupplierPanel : IDisposable
     public sealed class Message
     {
         public string type { get; set; }
+        public bool hovered { get; set; }
+        public AnchorBounds anchor { get; set; }
+        public ViewportBounds viewport { get; set; }
         public Supplier[] suppliers { get; set; }
         public int request { get; set; }
         public Billing result { get; set; }
         public string supplierId { get; set; }
         public string resultJson { get; set; }
+    }
+
+    public sealed class AnchorBounds
+    {
+        public double bottom { get; set; }
+    }
+
+    public sealed class ViewportBounds
+    {
+        public double scale { get; set; }
     }
 
     public sealed class UsageMessage
@@ -1025,6 +1066,7 @@ internal sealed class SupplierPanel : IDisposable
     {
         public int tab { get; set; }
         public int opacity { get; set; }
+        public bool? cacheUi { get; set; }
         public string background { get; set; }
         public string repository { get; set; }
         public double width { get; set; }

@@ -9,13 +9,16 @@ if (Test-Path -LiteralPath $dest) {
 } else {
   $null = New-Item -Path $dest -ItemType Directory
 }
-foreach ($file in @('renderer.js', 'backend.mjs', 'suppliers.mjs', 'usage-data.mjs', 'details-window.exe', 'codexpp.json')) {
+$version = (Get-Content -LiteralPath (Join-Path $source 'codexpp.json') -Raw | ConvertFrom-Json).version
+foreach ($file in @('renderer.js', 'backend.mjs', 'suppliers.mjs', 'usage-data.mjs', 'codexpp.json')) {
   $from = Join-Path $source $file
   $to = Join-Path $dest $file
   if (!(Test-Path -LiteralPath $to) -or (Get-FileHash -LiteralPath $from).Hash -ne (Get-FileHash -LiteralPath $to).Hash) {
     Copy-Item -LiteralPath $from -Destination $to
   }
 }
+$windowExecutable = "details-window-v$version.exe"
+Copy-Item -LiteralPath (Join-Path $source 'details-window.exe') -Destination (Join-Path $dest $windowExecutable) -Force
 $webview = Join-Path $source '..\webview2'
 foreach ($file in @('lib\net462\Microsoft.Web.WebView2.Core.dll', 'lib\net462\Microsoft.Web.WebView2.Wpf.dll',
     'runtimes\win-x64\native\WebView2Loader.dll')) {

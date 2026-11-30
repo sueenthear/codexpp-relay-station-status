@@ -5,11 +5,10 @@ import { readGateway, querySupplier, supplierInventory } from "./suppliers.mjs";
 import { usageCommand } from "./usage-data.mjs";
 import { readFile } from "node:fs/promises";
 
-const executable = fileURLToPath(new URL("./details-window.exe", import.meta.url));
-
 export default ({ dataDir } = {}) => {
   let panel;
   let inventory = [];
+  let anchor = null;
   const version = readFile(new URL("./codexpp.json", import.meta.url), "utf8").then((text) => JSON.parse(text).version);
 
   function send(child, message) {
@@ -76,6 +75,12 @@ export default ({ dataDir } = {}) => {
       return Boolean(panel);
     },
 
+    setAnchorHover({ hovered, anchor: bounds, viewport } = {}) {
+      if (hovered === true && bounds && viewport) anchor = { bounds, viewport };
+      if (panel) send(panel.child, { type: "anchorHover", hovered: hovered === true, ...(anchor || {}) });
+      return Boolean(panel);
+    },
+
     async openDetails({ dark, catalog, current, version: requestedVersion } = {}) {
       if (process.platform !== "win32") throw new Error("This panel requires Windows.");
       if (panel && panel.child.exitCode === null && !panel.child.killed) {
@@ -86,8 +91,9 @@ export default ({ dataDir } = {}) => {
         return true;
       }
 
-      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "",
-        requestedVersion || await version], {
+      const panelVersion = requestedVersion || await version;
+      const executable = fileURLToPath(new URL(`./details-window-v${panelVersion}.exe`, import.meta.url));
+      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", panelVersion], {
         stdio: ["pipe", "pipe", "pipe"],
       });
       child.stdin.on("error", () => {});
@@ -119,6 +125,7 @@ export default ({ dataDir } = {}) => {
         if (panel?.child === child) panel = undefined;
       });
       await ready;
+      if (anchor) send(child, { type: "anchorHover", hovered: true, ...anchor });
       await sync(child, catalog, current);
       return true;
     },

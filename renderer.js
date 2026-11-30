@@ -39,7 +39,6 @@ codexPlus.extension((ctx) => {
   button.id = id;
   button.type = "button";
   button.setAttribute("data-codex-plus-ext", id);
-  button.setAttribute("aria-haspopup", "dialog");
   const dot = document.createElement("span");
   dot.dataset.dot = "";
   dot.setAttribute("aria-hidden", "true");
@@ -51,15 +50,26 @@ codexPlus.extension((ctx) => {
   detail.dataset.detail = "";
   copy.append(label, detail);
   button.append(dot, copy);
-  ctx.listen(button, "click", () => {
+  ctx.listen(button, "pointerenter", () => {
+    anchorHovered = true;
+    void ctx.backend.call("setAnchorHover", {
+      hovered: true,
+      anchor: button.getBoundingClientRect().toJSON(),
+      viewport: { width: window.innerWidth, height: window.innerHeight, scale: window.devicePixelRatio || 1 },
+    }).catch(() => {});
     const dark = document.documentElement.dataset.theme === "dark";
     void syncDetails(true, dark).catch(() => {
       if (active) ctx.toast?.("\u65e0\u6cd5\u6253\u5f00\u4e2d\u8f6c\u7ad9\u60ac\u6d6e\u7a97");
     });
   });
+  ctx.listen(button, "pointerleave", () => {
+    anchorHovered = false;
+    void ctx.backend.call("setAnchorHover", { hovered: false }).catch(() => {});
+  });
 
   let slotHost;
   let active = true;
+  let anchorHovered = false;
   let detailsOpen = false;
   let detailsProvider = "";
   let detailsModelProviders = new Map();
@@ -171,6 +181,7 @@ codexPlus.extension((ctx) => {
   async function syncDetails(open, dark = false) {
     await loadCatalog();
     if (!active) return;
+    if (open && !anchorHovered) return false;
     const models = [...catalogModels.values()];
     if (!models.length) throw new Error("Model catalog unavailable");
     const detailsSignature = JSON.stringify(currentSupplier());
