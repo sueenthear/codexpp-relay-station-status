@@ -54,7 +54,7 @@ codexPlus.extension((ctx) => {
   function triggerDetails(togglePin) {
     const view = document.defaultView;
     const anchor = {
-      right: view.screenX + view.outerWidth,
+      left: view.screenX,
       top: view.screenY + button.getBoundingClientRect().bottom * (view.outerWidth / view.innerWidth),
     };
     const dark = document.documentElement.dataset.theme === "dark";

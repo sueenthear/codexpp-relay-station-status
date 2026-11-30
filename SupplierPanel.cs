@@ -434,6 +434,13 @@ internal sealed class SupplierPanel : IDisposable
         {
             var close = window.FindName("CloseButton") as Button;
             if (close != null) close.Foreground = text;
+            var pin = window.FindName("PinButton") as System.Windows.Controls.Primitives.ToggleButton;
+            if (pin != null)
+            {
+                pin.Foreground = text;
+                pin.BorderBrush = accent;
+                pin.Background = track;
+            }
             if (activeTab == 1 || activeTab == 2) usagePane.Show(activeTab, useDark);
         }
     }
@@ -1045,7 +1052,7 @@ internal sealed class SupplierPanel : IDisposable
 
     public sealed class AnchorBounds
     {
-        public double right { get; set; }
+        public double left { get; set; }
         public double top { get; set; }
     }
 

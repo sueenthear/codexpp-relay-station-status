@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -21,13 +22,43 @@ internal static class DetailsWindow
         AllowsTransparency=""True"" Background=""Transparent"" Topmost=""True"" ShowInTaskbar=""False"">
   <Border x:Name=""Surface"" BorderThickness=""1"" CornerRadius=""8"">
     <Grid x:Name=""Shell"">
-      <Button x:Name=""CloseButton"" HorizontalAlignment=""Right"" VerticalAlignment=""Top""
-              Width=""27"" Height=""27"" Margin=""0,8,8,0"" Background=""Transparent"" BorderThickness=""0"" Cursor=""Hand"">
-        <Viewbox Width=""14"" Height=""14"">
-          <Path Data=""M 6 6 L 18 18 M 18 6 L 6 18"" StrokeThickness=""1.8""
-                Stroke=""{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}""/>
-        </Viewbox>
-      </Button>
+      <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" VerticalAlignment=""Top"" Margin=""0,8,8,0"">
+        <Button x:Name=""CloseButton"" Width=""27"" Height=""27"" Background=""Transparent"" BorderThickness=""0"" Cursor=""Hand"">
+          <Viewbox Width=""14"" Height=""14"">
+            <Path Data=""M 6 6 L 18 18 M 18 6 L 6 18"" StrokeThickness=""1.8""
+                  Stroke=""{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}""/>
+          </Viewbox>
+        </Button>
+        <ToggleButton x:Name=""PinButton"" Width=""27"" Height=""27"" Margin=""4,0,0,0"" Cursor=""Hand"">
+          <ToggleButton.Template>
+            <ControlTemplate TargetType=""ToggleButton"">
+              <Border x:Name=""PinSurface"" CornerRadius=""5"" BorderThickness=""1"" BorderBrush=""Transparent"" Background=""Transparent"">
+                <Canvas Width=""24"" Height=""24"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
+                  <Path x:Name=""PinIcon"" Data=""M 9,5 H 15 M 10,5 V 10 L 8,13 V 14 H 16 V 13 L 14,10 V 5 M 12,14 V 19""
+                        Stroke=""{TemplateBinding Foreground}"" StrokeThickness=""1.5"" StrokeLineJoin=""Round""
+                        StrokeStartLineCap=""Round"" StrokeEndLineCap=""Round"">
+                    <Path.RenderTransform><RotateTransform Angle=""45"" CenterX=""12"" CenterY=""12""/></Path.RenderTransform>
+                  </Path>
+                </Canvas>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property=""IsMouseOver"" Value=""True"">
+                  <Setter TargetName=""PinSurface"" Property=""Background"" Value=""{Binding Background, RelativeSource={RelativeSource TemplatedParent}}""/>
+                </Trigger>
+                <Trigger Property=""IsChecked"" Value=""True"">
+                  <Setter TargetName=""PinSurface"" Property=""Background"" Value=""{Binding Background, RelativeSource={RelativeSource TemplatedParent}}""/>
+                  <Setter TargetName=""PinSurface"" Property=""BorderBrush"" Value=""{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}""/>
+                  <Setter TargetName=""PinIcon"" Property=""Stroke"" Value=""{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}""/>
+                  <Setter TargetName=""PinIcon"" Property=""RenderTransform""><Setter.Value><RotateTransform Angle=""0""/></Setter.Value></Setter>
+                </Trigger>
+                <Trigger Property=""IsKeyboardFocused"" Value=""True"">
+                  <Setter TargetName=""PinSurface"" Property=""BorderBrush"" Value=""{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}""/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </ToggleButton.Template>
+        </ToggleButton>
+      </StackPanel>
     </Grid>
   </Border>
 </Window>";
@@ -45,10 +76,13 @@ internal static class DetailsWindow
         window.ShowActivated = !controlled;
         var surface = (Border)window.FindName("Surface");
         var closeButton = (Button)window.FindName("CloseButton");
+        var pinButton = (ToggleButton)window.FindName("PinButton");
         var shell = (Grid)window.FindName("Shell");
 
         AutomationProperties.SetName(window, "\u4e2d\u8f6c\u7ad9");
         AutomationProperties.SetName(closeButton, "\u5173\u95ed");
+        AutomationProperties.SetName(pinButton, "\u56fa\u5b9a\u60ac\u6d6e\u7a97");
+        pinButton.ToolTip = "\u56fa\u5b9a\u60ac\u6d6e\u7a97";
         surface.Background = Brush(dark ? "#DB24252B" : "#DCF8F9FC");
         surface.BorderBrush = Brush(dark ? "#4CFFFFFF" : "#500F172A");
         closeButton.Foreground = Brush(dark ? "#FFF4F4F5" : "#FF20242C");
@@ -57,15 +91,15 @@ internal static class DetailsWindow
         shell.Children.Insert(0, panel.View);
         var closeWhenOutside = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         bool anchorHovered = false;
-        bool pinned = false;
+        Func<bool> pinned = () => pinButton.IsChecked == true;
         bool dismissing = false;
         Action dismiss = () =>
         {
             if (dismissing || !window.IsVisible) return;
             dismissing = true;
             closeWhenOutside.Stop();
-            pinned = false;
             anchorHovered = false;
+            pinButton.IsChecked = false;
             if (panel.CacheUiEnabled) window.Hide();
             else window.Close();
             dismissing = false;
@@ -73,13 +107,23 @@ internal static class DetailsWindow
         Action scheduleClose = () =>
         {
             closeWhenOutside.Stop();
-            if (dismissing || !window.IsVisible || anchorHovered || window.IsMouseOver || pinned) return;
+            if (dismissing || !window.IsVisible || anchorHovered || window.IsMouseOver || pinned()) return;
             closeWhenOutside.Start();
+        };
+        pinButton.Checked += (sender, input) =>
+        {
+            pinButton.ToolTip = "\u53d6\u6d88\u56fa\u5b9a";
+            closeWhenOutside.Stop();
+        };
+        pinButton.Unchecked += (sender, input) =>
+        {
+            pinButton.ToolTip = "\u56fa\u5b9a\u60ac\u6d6e\u7a97";
+            scheduleClose();
         };
         closeWhenOutside.Tick += (sender, input) =>
         {
             closeWhenOutside.Stop();
-            if (!anchorHovered && !window.IsMouseOver && !pinned) dismiss();
+            if (!anchorHovered && !window.IsMouseOver && !pinned()) dismiss();
         };
         window.MouseEnter += (sender, input) =>
         {
@@ -91,7 +135,7 @@ internal static class DetailsWindow
         };
         window.Deactivated += (sender, input) =>
         {
-            if (!pinned) dismiss();
+            if (!pinned()) dismiss();
         };
 
         surface.MouseLeftButtonDown += (sender, input) =>
@@ -145,16 +189,16 @@ internal static class DetailsWindow
         {
             if (message.type == "trigger")
             {
-                if (pinned)
+                if (pinned())
                 {
                     if (message.togglePin) dismiss();
                     return;
                 }
                 if (message.anchor == null) return;
-                pinned = message.togglePin;
                 anchorHovered = true;
+                pinButton.IsChecked = message.togglePin;
                 closeWhenOutside.Stop();
-                window.Left = message.anchor.right - window.Width;
+                window.Left = message.anchor.left;
                 window.Top = message.anchor.top;
                 if (!window.IsVisible) window.Show();
             }
