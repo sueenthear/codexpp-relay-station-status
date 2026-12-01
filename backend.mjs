@@ -8,11 +8,35 @@ import { readFileSync } from "node:fs";
 export default ({ dataDir } = {}) => {
   let panel;
   let inventory = [];
+  let disposed = false;
   const { version } = JSON.parse(readFileSync(new URL("./codexpp.json", import.meta.url), "utf8"));
 
   function send(child, message) {
-    if (!child.stdin.destroyed && child.exitCode === null) child.stdin.write(`${JSON.stringify(message)}\n`);
+    if (!child.stdin.destroyed && !child.stdin.writableEnded && child.exitCode === null)
+      child.stdin.write(`${JSON.stringify(message)}\n`);
   }
+
+  function closePanel() {
+    const existing = panel;
+    if (!existing) return;
+    panel = undefined;
+    existing.child.stdin.end();
+    const timeout = setTimeout(() => {
+      if (existing.child.exitCode === null) existing.child.kill();
+    }, 1500);
+    timeout.unref();
+    existing.child.once("exit", () => clearTimeout(timeout));
+  }
+
+  function shutdown() {
+    disposed = true;
+    closePanel();
+  }
+
+  // Codex++ can close the runner input without invoking an extension method.
+  process.stdin.once("end", shutdown);
+  process.stdin.once("close", shutdown);
+  process.once("exit", shutdown);
 
   async function sync(child, catalog, current) {
     if (panel?.child !== child) return;
@@ -59,6 +83,16 @@ export default ({ dataDir } = {}) => {
   }
 
   return {
+    closeDetails() {
+      closePanel();
+      return true;
+    },
+
+    keepAlive({ background = false } = {}) {
+      if (panel) send(panel.child, { type: "lease", background: background === true });
+      return Boolean(panel);
+    },
+
     async loadProviderCatalog() {
       return usageCommand("load_gateway");
     },
@@ -80,6 +114,7 @@ export default ({ dataDir } = {}) => {
     },
 
     async openDetails({ dark, catalog, current, anchor, togglePin } = {}) {
+      if (disposed) return false;
       if (process.platform !== "win32") throw new Error("This panel requires Windows.");
       const trigger = { type: "trigger", anchor, togglePin: togglePin === true };
       if (panel && panel.child.exitCode === null && !panel.child.killed) {
@@ -91,7 +126,9 @@ export default ({ dataDir } = {}) => {
       }
 
       const executable = fileURLToPath(new URL(`./details-window-v${version}.exe`, import.meta.url));
-      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", version, "--controlled"], {
+      const child = spawn(executable, [dark === true ? "dark" : "light", dataDir || "", version,
+        "--controlled", String(process.pid)], {
+        windowsHide: true,
         stdio: ["pipe", "pipe", "pipe"],
       });
       child.stdin.on("error", () => {});

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Web.Script.Serialization;
 using System.Windows.Interop;
 using System.Threading.Tasks;
 using System.Windows;
@@ -71,6 +72,8 @@ internal static class DetailsWindow
         var application = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         bool dark = args.Length > 0 && args[0] == "dark";
         bool controlled = args.Length > 3 && args[3] == "--controlled";
+        int parentId;
+        int.TryParse(args.Length > 4 ? args[4] : "", out parentId);
         var window = (Window)XamlReader.Parse(Layout);
         window.WindowStartupLocation = controlled ? WindowStartupLocation.Manual : WindowStartupLocation.CenterScreen;
         window.ShowActivated = !controlled;
@@ -185,7 +188,9 @@ internal static class DetailsWindow
             new WindowInteropHelper(window).EnsureHandle();
             Console.Out.WriteLine("ready");
         }
-        Task.Run(() => ReadCommands(window, panel, message =>
+        var lifetime = controlled && parentId > 0 ? new WindowLifetime(parentId, () =>
+            window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(window.Close))) : null;
+        Task.Run(() => ReadCommands(window, panel, lifetime, message =>
         {
             if (message.type == "trigger")
             {
@@ -211,6 +216,7 @@ internal static class DetailsWindow
         }));
         if (controlled) application.Run();
         else application.Run(window);
+        if (lifetime != null) lifetime.Dispose();
     }
 
     private static Brush Brush(string hex)
@@ -233,14 +239,27 @@ internal static class DetailsWindow
         return left ? 10 : right ? 11 : 0; // HTLEFT, HTRIGHT
     }
 
-    private static void ReadCommands(Window window, SupplierPanel panel, Action<SupplierPanel.Message> handleWindowMessage)
+    private static void ReadCommands(Window window, SupplierPanel panel, WindowLifetime lifetime,
+        Action<SupplierPanel.Message> handleWindowMessage)
     {
         // Pipe EOF closes the panel when Codex++ stops the background extension.
+        var json = new JavaScriptSerializer();
         try
         {
             string command;
             while ((command = Console.In.ReadLine()) != null)
             {
+                if (lifetime != null && lifetime.IsStopping) break;
+                SupplierPanel.Message message;
+                try { message = json.Deserialize<SupplierPanel.Message>(command); }
+                catch (ArgumentException) { continue; }
+                catch (InvalidOperationException) { continue; }
+                if (message == null) continue;
+                if (message.type == "lease")
+                {
+                    if (lifetime != null) lifetime.Renew(message.background);
+                    continue;
+                }
                 var line = command;
                 window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() =>
                 {
@@ -250,6 +269,7 @@ internal static class DetailsWindow
         }
         catch (IOException) { }
 
-        window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(window.Close));
+        if (lifetime != null) lifetime.RequestShutdown();
+        else window.Dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(window.Close));
     }
 }

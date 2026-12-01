@@ -21,8 +21,12 @@ $exeName = if ($CheckUsageTabs) { 'check-usage-tabs.exe' } else { 'details-windo
 $output = '/out:' + (Join-Path $PSScriptRoot $exeName)
 & $compiler /nologo /target:winexe /optimize+ /codepage:65001 $output @references `
   (Join-Path $PSScriptRoot $entry) (Join-Path $PSScriptRoot 'SupplierPanel.cs') `
-  (Join-Path $PSScriptRoot 'UsagePane.cs')
+  (Join-Path $PSScriptRoot 'UsagePane.cs') (Join-Path $PSScriptRoot 'WindowLifetime.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Details window compilation failed.' }
+if (!$CheckUsageTabs) {
+  $version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'codexpp.json') -Raw | ConvertFrom-Json).version
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $exeName) -Destination (Join-Path $PSScriptRoot "details-window-v$version.exe") -Force
+}
 if ($CheckUsageTabs) {
   foreach ($name in @('Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Wpf.dll')) {
     Copy-Item -LiteralPath (Join-Path $webview $name) -Destination $PSScriptRoot -Force

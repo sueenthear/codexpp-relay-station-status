@@ -67,6 +67,12 @@ codexPlus.extension((ctx) => {
     void ctx.backend.call("setAnchorHover", { hovered: false }).catch(() => {});
   });
   ctx.listen(button, "click", () => triggerDetails(true));
+  ctx.listen(document.defaultView, "pagehide", () => {
+    const wasOpen = detailsOpen;
+    active = false;
+    detailsOpen = false;
+    if (wasOpen) void ctx.backend.call("closeDetails").catch(() => {});
+  });
 
   let slotHost;
   let active = true;
@@ -382,12 +388,17 @@ codexPlus.extension((ctx) => {
     void poll();
     return () => {
       active = false;
+      detailsOpen = false;
       button.remove();
       style.remove();
       queueMicrotask(() => { if (!active) button.remove(); });
     };
   });
   ctx.setInterval(poll, 150);
+  ctx.setInterval(() => {
+    if (active && detailsOpen)
+      void ctx.backend.call("keepAlive", { background: document.hidden }).catch(() => {});
+  }, 2000);
   ctx.setInterval(() => {
     if (detailsOpen) void syncDetails(false).catch(() => {});
   }, 10_000);

@@ -992,8 +992,13 @@ internal sealed class SupplierPanel : IDisposable
 
     private void Send(object message)
     {
-        Console.Out.WriteLine(json.Serialize(message));
-        Console.Out.Flush();
+        try
+        {
+            Console.Out.WriteLine(json.Serialize(message));
+            Console.Out.Flush();
+        }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
     }
 
     private Button FlatButton(object content, Brush background, Brush foreground)
@@ -1042,6 +1047,7 @@ internal sealed class SupplierPanel : IDisposable
         public string type { get; set; }
         public bool hovered { get; set; }
         public bool togglePin { get; set; }
+        public bool background { get; set; }
         public AnchorBounds anchor { get; set; }
         public Supplier[] suppliers { get; set; }
         public int request { get; set; }
