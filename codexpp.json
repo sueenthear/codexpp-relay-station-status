@@ -1,11 +1,10 @@
 {
   "id": "relay-station-status",
   "name": "\u4e2d\u8f6c\u7ad9\u72b6\u6001",
-  "version": "0.5.12",
-  "description": "\u5728\u6807\u9898\u680f\u67e5\u770b\u5f53\u524d\u6a21\u578b\u4e0e\u8bf7\u6c42\u8fdb\u5ea6\uff0c\u60ac\u505c\u663e\u793a\u8d34\u8fb9\u72ec\u7acb\u6d6e\u7a97\uff0c\u5e76\u53ef\u7f13\u5b58\u754c\u9762\u3002",
+  "version": "0.5.13",
+  "description": "\u4ec5\u5728\u6807\u9898\u680f\u663e\u793a\u4f9b\u5e94\u5546\u3001\u6a21\u578b\u4e0e\u8bf7\u6c42\u72b6\u6001\uff0c\u4e0d\u52a0\u8f7d\u60ac\u6d6e\u7a97\u6216\u540e\u53f0\u8fdb\u7a0b\u3002",
   "repository": "sueenthear/codexpp-relay-station-status",
   "engines": { "codexpp": 1 },
   "renderer": "renderer.js",
-  "backend": { "script": "backend.mjs" },
   "permissions": { "routes": ["/proxy-status", "/request-log/recent", "/model-catalog/public", "/provider-prices/public"] }
 }

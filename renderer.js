@@ -7,21 +7,17 @@ codexPlus.extension((ctx) => {
     waiting: "\u7b49\u5f85\u56de\u5305\u4e2d",
     generating: "\u6a21\u578b\u751f\u6210\u4e2d",
   };
-  const localProviderName = "\u672c\u5730\u670d\u52a1";
-  const repositoryUrl = "https://github.com/sueenthear/codexpp-relay-station-status";
   const style = document.createElement("style");
   style.setAttribute("data-codex-plus-ext", id);
   style.textContent = `
     #${id}{display:flex;align-items:center;justify-content:flex-start;gap:6px;
       flex:0 1 auto;max-width:100%;min-width:0;height:26px;padding:0 8px;box-sizing:border-box;overflow:hidden;
-      border:0;border-radius:5px;background:transparent;cursor:pointer;pointer-events:auto;
+      border:0;border-radius:5px;background:transparent;cursor:default;pointer-events:none;
       color:#111;font:500 12px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;
       -webkit-app-region:no-drag;user-select:none}
     #${id}[data-placement="menu"]{margin-inline-start:6px}
     :has(> #${id}[data-placement="menu"]) > [role="menubar"]{flex-shrink:0}
     :root[data-theme="dark"] #${id}{color:#f0f0f0}
-    #${id}:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
-    #${id}:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
     #${id} [data-copy]{display:flex;min-width:0;white-space:nowrap;align-items:baseline}
     #${id} [data-label]{overflow:hidden;text-overflow:ellipsis;min-width:0}
     #${id} [data-detail]{overflow:hidden;color:#737b88;text-overflow:ellipsis;margin-left:5px}
@@ -35,11 +31,9 @@ codexPlus.extension((ctx) => {
     #${id}[data-phase="error"] [data-dot]{background:#dc2626}
   `;
 
-  const button = document.createElement("button");
+  const button = document.createElement("span");
   button.id = id;
-  button.type = "button";
   button.setAttribute("data-codex-plus-ext", id);
-  button.setAttribute("aria-haspopup", "dialog");
   const dot = document.createElement("span");
   dot.dataset.dot = "";
   dot.setAttribute("aria-hidden", "true");
@@ -51,34 +45,8 @@ codexPlus.extension((ctx) => {
   detail.dataset.detail = "";
   copy.append(label, detail);
   button.append(dot, copy);
-  function triggerDetails(togglePin) {
-    const view = document.defaultView;
-    const anchor = {
-      left: view.screenX,
-      top: view.screenY + button.getBoundingClientRect().bottom * (view.outerWidth / view.innerWidth),
-    };
-    const dark = document.documentElement.dataset.theme === "dark";
-    void syncDetails(true, { dark, anchor, togglePin }).catch(() => {
-      if (active) ctx.toast?.("\u65e0\u6cd5\u6253\u5f00\u4e2d\u8f6c\u7ad9\u60ac\u6d6e\u7a97");
-    });
-  }
-  ctx.listen(button, "pointerenter", () => triggerDetails(false));
-  ctx.listen(button, "pointerleave", () => {
-    void ctx.backend.call("setAnchorHover", { hovered: false }).catch(() => {});
-  });
-  ctx.listen(button, "click", () => triggerDetails(true));
-  ctx.listen(document.defaultView, "pagehide", () => {
-    const wasOpen = detailsOpen;
-    active = false;
-    detailsOpen = false;
-    if (wasOpen) void ctx.backend.call("closeDetails").catch(() => {});
-  });
-
   let slotHost;
   let active = true;
-  let detailsOpen = false;
-  let detailsProvider = "";
-  let detailsModelProviders = new Map();
   let thread = "";
   let model = "";
   let providerHint = "";
@@ -151,8 +119,6 @@ codexPlus.extension((ctx) => {
         return { id: text(id), providerId: text(entry.codex_plus_group_id),
           providerName: text(entry.codex_plus_group || entry.codex_plus_group_name) };
       }).filter(({ id }) => id);
-      detailsModelProviders = new Map(models.filter(({ providerId }) => providerId)
-        .map(({ id, providerId }) => [id, providerId]));
       catalogModels = new Map(models.map((model) => [model.id, model]));
       catalogGroups = new Map(models.filter(({ providerId }) => providerId)
         .map(({ providerId, providerName }) => [providerId, providerName]));
@@ -170,11 +136,8 @@ codexPlus.extension((ctx) => {
   async function loadProviders() {
     if (!active) return;
     try {
-      const [prices, usage] = await Promise.all([
-        ctx.call("/provider-prices/public", {}, { timeout: 2000 }).catch(() => null),
-        ctx.backend.call("loadProviderCatalog").catch(() => null),
-      ]);
-      const providers = prices?.providers || usage?.pool || prices?.pool;
+      const prices = await ctx.call("/provider-prices/public", {}, { timeout: 2000 });
+      const providers = prices?.providers || prices?.pool;
       if (!active || !Array.isArray(providers)) return;
       gatewayProviders = new Map(providers.map(({ id, name }) => [text(id), text(name)]).filter(([id]) => id));
       providersAt = Date.now();
@@ -182,35 +145,6 @@ codexPlus.extension((ctx) => {
     } catch {
       // Keep the last provider table.
     }
-  }
-
-  async function syncDetails(open, options = {}) {
-    if (!open) await loadCatalog();
-    if (!active) return;
-    const models = [...catalogModels.values()];
-    const current = currentSupplier();
-    const result = await ctx.backend.call(open ? "openDetails" : "updateCatalog", {
-      catalog: models, current, ...options,
-    });
-    detailsOpen = result;
-    if (open) detailsProvider = JSON.stringify(current);
-    return result;
-  }
-
-  function currentSupplier() {
-    const selectedModel = text(request?.model) || model;
-    const slash = selectedModel.indexOf("/");
-    return { id: detailsModelProviders.get(selectedModel) || (slash > 0 ? selectedModel.slice(0, slash) : ""),
-      name: text(request?.relayName) };
-  }
-
-  function updateDetailsProvider() {
-    if (!detailsOpen || !active) return;
-    const current = currentSupplier();
-    const signature = JSON.stringify(current);
-    if (signature === detailsProvider) return;
-    detailsProvider = signature;
-    void ctx.backend.call("updateCurrent", { current }).catch(() => {});
   }
 
   function setView(phase, value, suffix = "") {
@@ -242,7 +176,7 @@ codexPlus.extension((ctx) => {
     const validRequestName = requestName && !localService(requestName) ? requestName : "";
     const selected = text(model);
     const selectedPrefix = selected.includes("/") ? selected.slice(0, selected.indexOf("/")) : "";
-    const id = meta?.providerId || providerByModel.get(fullModel) || detailsModelProviders.get(fullModel) ||
+    const id = meta?.providerId || providerByModel.get(fullModel) ||
       logged.id || selectedPrefix || prefix;
     const mapped = catalogGroups.get(id) || gatewayProviders.get(id);
     const name = mapped || meta?.providerName || logged.name || validRequestName;
@@ -375,7 +309,6 @@ codexPlus.extension((ctx) => {
       if (active) {
         readSelection();
         show();
-        updateDetailsProvider();
       }
       queueMicrotask(() => { if (!active) button.remove(); });
     }
@@ -388,18 +321,10 @@ codexPlus.extension((ctx) => {
     void poll();
     return () => {
       active = false;
-      detailsOpen = false;
       button.remove();
       style.remove();
       queueMicrotask(() => { if (!active) button.remove(); });
     };
   });
   ctx.setInterval(poll, 150);
-  ctx.setInterval(() => {
-    if (active && detailsOpen)
-      void ctx.backend.call("keepAlive", { background: document.hidden }).catch(() => {});
-  }, 2000);
-  ctx.setInterval(() => {
-    if (detailsOpen) void syncDetails(false).catch(() => {});
-  }, 10_000);
 });
